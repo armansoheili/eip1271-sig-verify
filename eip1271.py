@@ -467,6 +467,39 @@ class MultiSigWallet:
             seen.add(signer)
         return MAGIC_VALID if len(seen) >= self.threshold else MAGIC_INVALID
 
+    def signers_of(self, digest: bytes, sig: bytes) -> list[str]:
+        """Owner addresses that validly signed, in signature order.
+
+        Returns an empty list for malformed input (wrong length, a
+        non-owner signer, or the same owner twice) -- the same cases
+        ``is_valid_signature`` rejects -- so a UI can show *who* has
+        approved so far, and how many approvals are still missing,
+        without re-implementing the parsing.
+
+        >>> owners = [EOA(i) for i in (0x11, 0x22, 0x33)]
+        >>> ms = MultiSigWallet([o.address for o in owners], threshold=2)
+        >>> h = personal_sign_hash(b"who signed?")
+        >>> ms.signers_of(h, owners[0].sign(h)) == [owners[0].address]
+        True
+        >>> len(ms.signers_of(h, owners[0].sign(h) + owners[1].sign(h)))
+        2
+        >>> ms.signers_of(h, owners[0].sign(h) * 2)
+        []
+        >>> ms.signers_of(h, EOA(0xDEAD).sign(h))
+        []
+        >>> ms.signers_of(h, b"short")
+        []
+        """
+        if len(sig) % 65 != 0:
+            return []
+        signers: list[str] = []
+        for i in range(0, len(sig), 65):
+            signer = ecrecover(digest, sig[i:i + 65])
+            if signer is None or signer not in self.owners or signer in signers:
+                return []
+            signers.append(signer)
+        return signers
+
 
 # ---------------------------------------------------------------------------
 # EIP-6492: counterfactual wallets (deploy-on-demand validation)
